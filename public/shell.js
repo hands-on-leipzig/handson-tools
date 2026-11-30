@@ -410,11 +410,13 @@
   function showHome(push) {
     current = null;
     frameOrigin = '';
-    hub.hidden = true;
-    appEl.classList.remove('glass-app--hub');
-    frame.src = 'about:blank';
+    if (frame) frame.src = 'about:blank';
     if (day) day.hidden = false;
     if (home) home.hidden = true;
+    var stored = readStore();
+    document.querySelectorAll('[data-day-panel]').forEach(function (panel) {
+      panel.hidden = panel.getAttribute('data-day-panel') !== (stored.tab || 'heute');
+    });
     writeStore({ screen: 'home' });
     if (push) history.pushState({ hub: false }, '', homeUrl());
   }
@@ -432,8 +434,9 @@
     titleEl.textContent = current.title;
     frame.title = current.title;
     externalBtn.setAttribute('data-url', protocol.vanityUrl(slug, config.baseDomain, current.path));
-    hub.hidden = false;
-    appEl.classList.add('glass-app--hub');
+    document.querySelectorAll('[data-day-panel]').forEach(function (panel) {
+      panel.hidden = panel.getAttribute('data-day-panel') !== 'tool';
+    });
     frame.src = protocol.frameUrl(slug, config.baseDomain, current.path);
     writeStore({ screen: 'tool', slug: current.slug, path: current.path, title: current.title });
     if (push) {
@@ -516,11 +519,154 @@
   }
 
   document.querySelectorAll('[data-sheet-close]').forEach(function (button) {
-    button.addEventListener('click', function () {
+    var startY = 0;
+    var dragged = false;
+    var sidebar = document.querySelector('.glass-sidebar');
+    button.addEventListener('pointerdown', function (event) {
+      startY = event.clientY;
+      dragged = false;
+      if (sidebar) sidebar.classList.add('glass-sidebar--dragging');
+      button.setPointerCapture(event.pointerId);
+    });
+    button.addEventListener('pointermove', function (event) {
+      var dy = Math.max(0, event.clientY - startY);
+      if (dy > 6) dragged = true;
+      if (sidebar && dy > 0) sidebar.style.transform = 'translateY(' + dy + 'px)';
+    });
+    function endDrag(event) {
+      var dy = Math.max(0, event.clientY - startY);
+      if (sidebar) {
+        sidebar.classList.remove('glass-sidebar--dragging');
+        sidebar.style.transform = '';
+      }
+      if (!dragged || dy > 72) {
+        closeSheet();
+        syncMore(false);
+      }
+    }
+    button.addEventListener('pointerup', endDrag);
+    button.addEventListener('pointercancel', endDrag);
+  });
+
+  var eventScreen = document.querySelector('[data-event-screen]');
+  var eventSearch = document.querySelector('[data-event-search]');
+  var eventStatus = document.querySelector('[data-event-status]');
+  var eventResults = document.querySelector('[data-event-results]');
+  var eventSeasons = document.querySelector('[data-event-seasons]');
+  var eventRows = [];
+
+  function eventTitle(ev) {
+    return ev.title_short || ev.name || 'Veranstaltung';
+  }
+
+  function eventDate(ev) {
+    var raw = String(ev.date || '');
+    var day = raw.slice(0, 10).split('-');
+    if (day.length !== 3) return raw;
+    return day[2] + '.' + day[1] + '.' + day[0];
+  }
+
+  function renderEvents() {
+    if (!eventResults) return;
+    var query = eventSearch ? eventSearch.value.trim().toLowerCase() : '';
+    eventResults.replaceChildren();
+    eventRows.filter(function (ev) {
+      if (!query) return true;
+      var blob = [eventTitle(ev), ev.name, ev.title_place, ev.regional_partner_name, eventDate(ev)].join(' ').toLowerCase();
+      return blob.indexOf(query) !== -1;
+    }).forEach(function (ev) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'glass-list__item';
+      button.textContent = eventTitle(ev) + ' · ' + eventDate(ev);
+      button.addEventListener('click', function () {
+        var id = 'event-' + ev.id;
+        SHEETS[id] = {
+          id: id,
+          name: eventTitle(ev),
+          date: eventDate(ev),
+          nowTitle: eventTitle(ev),
+          nowMeta: eventDate(ev),
+          nowSlug: 'flow',
+          plan: ev.slug || '',
+          rows: [],
+        };
+        applyEvent(id);
+        if (eventScreen) eventScreen.hidden = true;
+      });
+      eventResults.appendChild(button);
+    });
+  }
+
+  function showEventStatus(text) {
+    if (!eventStatus) return;
+    eventStatus.hidden = !text;
+    eventStatus.textContent = text || '';
+  }
+
+  function loadEventScreen() {
+    showEventStatus('Lade Veranstaltungen…');
+    if (eventResults) eventResults.replaceChildren();
+    Promise.all([
+      fetch('/api/seasons', { credentials: 'include' }).then(function (res) { return res.ok ? res.json() : Promise.reject(res.status); }),
+      fetch('/api/current-season', { credentials: 'include' }).then(function (res) { return res.ok ? res.json() : Promise.reject(res.status); }),
+    ]).then(function (pair) {
+      var seasons = Array.isArray(pair[0]) ? pair[0] : [];
+      var currentId = pair[1] && pair[1].id;
+      if (eventSeasons) {
+        eventSeasons.replaceChildren();
+        seasons.forEach(function (season) {
+          var button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'glass-btn-secondary glass-btn--sm';
+          button.textContent = season.name || String(season.year || '');
+          button.addEventListener('click', function () { loadSeasonEvents(season.id); });
+          eventSeasons.appendChild(button);
+        });
+      }
+      return loadSeasonEvents(currentId || (seasons[0] && seasons[0].id));
+    }).catch(function (status) {
+      eventRows = [];
+      showEventStatus(status === 401
+        ? 'Die Auswahl kommt aus FLOW und braucht eine Anmeldung in der App.'
+        : 'Veranstaltungen konnten nicht geladen werden.');
+    });
+  }
+
+  function loadSeasonEvents(id) {
+    if (!id) return Promise.resolve();
+    return fetch('/api/events/selectable?season=' + encodeURIComponent(id), { credentials: 'include' })
+      .then(function (res) { return res.ok ? res.json() : Promise.reject(res.status); })
+      .then(function (groups) {
+        eventRows = [];
+        (Array.isArray(groups) ? groups : []).forEach(function (group) {
+          var partner = (group.regional_partner && group.regional_partner.name) || '';
+          (group.events || []).forEach(function (ev) {
+            ev.regional_partner_name = partner;
+            eventRows.push(ev);
+          });
+        });
+        showEventStatus(eventRows.length ? '' : 'Keine Veranstaltungen in dieser Saison.');
+        renderEvents();
+      });
+  }
+
+  var openEvents = document.querySelector('[data-event-open]');
+  if (openEvents) {
+    openEvents.addEventListener('click', function () {
       closeSheet();
       syncMore(false);
+      if (eventScreen) {
+        eventScreen.hidden = false;
+        loadEventScreen();
+      }
     });
-  });
+  }
+  var closeEvents = document.querySelector('[data-event-close]');
+  if (closeEvents && eventScreen) {
+    closeEvents.addEventListener('click', function () { eventScreen.hidden = true; });
+  }
+  if (eventSearch) eventSearch.addEventListener('input', renderEvents);
 
   var backdrop = document.querySelector('.glass-app__backdrop');
   if (backdrop) {

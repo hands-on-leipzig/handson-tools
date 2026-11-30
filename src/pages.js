@@ -119,6 +119,7 @@ function shellLayout({ title, active, user, notices = '', main, script = '', hub
       <button type="button" class="glass-sidebar__sheet-handle" data-sheet-close aria-label="Menü schließen">
         <span class="glass-sidebar__sheet-handle-bar" aria-hidden="true"></span>
       </button>
+      <div class="glass-sidebar__sheet-scroll">
       <div class="glass-sidebar__brand-row">
         <div class="glass-sidebar__brand-slot">
           <a href="/" class="glass-sidebar__brand hot-brand">
@@ -133,6 +134,7 @@ function shellLayout({ title, active, user, notices = '', main, script = '', hub
       <nav class="glass-sidebar__nav">
         ${navItem('/', 'bi-house-fill', 'Start', active === 'home')}
       </nav>
+      ${settingsExtra}
 
       <div class="glass-sidebar__lower">
         <div class="glass-sidebar-footer">
@@ -154,7 +156,6 @@ function shellLayout({ title, active, user, notices = '', main, script = '', hub
                   </div>
                 </div>
               </div>
-              ${settingsExtra}
               <a class="glass-sidebar-footer__menu-item" href="/admin" role="menuitem">
                 <i class="bi bi-sliders" aria-hidden="true"></i>
                 <span>Apps verwalten</span>
@@ -162,6 +163,7 @@ function shellLayout({ title, active, user, notices = '', main, script = '', hub
             </div>
           </div>
         </div>
+      </div>
       </div>
     </aside>
 
@@ -256,8 +258,28 @@ function generateIndexPage(store, baseDomain, notFoundSlug = null, query = {}, u
           </section>
           <div class="glass-day-stack" data-now-list></div>
         </div>
-        <div data-day-panel="ablauf" hidden>
+        <div class="day-frame" data-day-panel="ablauf" hidden>
           <iframe class="day-plan" data-plan-frame title="Öffentlicher Zeitplan"></iframe>
+        </div>
+        <div class="day-frame" data-day-panel="tool" data-hub hidden>
+          <header class="glass-panel-header">
+            <strong data-hub-title></strong>
+            <button type="button" class="glass-btn-secondary glass-btn--sm" data-hub-external>Im Browser öffnen</button>
+          </header>
+          <iframe class="day-plan" data-hub-frame title=""></iframe>
+        </div>
+        <div class="day-events" data-event-screen hidden>
+          <header class="glass-panel-header">
+            <button type="button" class="glass-btn-text" data-event-close>Schließen</button>
+            <strong>Veranstaltung wählen</strong>
+          </header>
+          <label class="glass-field">
+            <span class="glass-field__label">Suche</span>
+            <input class="glass-input liquid-surface-control" data-event-search type="search" placeholder="Ort, Art oder Datum suchen…" autocomplete="off">
+          </label>
+          <div class="glass-day-stack" data-event-seasons></div>
+          <p class="glass-settings-hint" data-event-status hidden></p>
+          <div class="glass-list glass-surface" data-event-results></div>
         </div>
         <div data-day-panel="ort" hidden>
           <div class="glass-tile-grid">
@@ -298,27 +320,18 @@ function generateIndexPage(store, baseDomain, notFoundSlug = null, query = {}, u
       <div class="glass-settings-block" data-day-event hidden>
         <span class="glass-settings-label">Event</span>
         <p class="glass-settings-hint">Einmal wählen. Bleibt auf diesem Gerät gespeichert.</p>
-        <div class="glass-list glass-surface">
-          <button type="button" class="glass-list__item" data-pick-event="leipzig" aria-pressed="true">Leipzig</button>
-          <button type="button" class="glass-list__item" data-pick-event="halle" aria-pressed="false">Halle</button>
-          <button type="button" class="glass-list__item" data-pick-event="dresden" aria-pressed="false">Dresden</button>
+        <button type="button" class="glass-btn-secondary glass-btn--block" data-event-open>Veranstaltung wählen</button>
+        <div class="glass-sidebar-footer__prefs-row" role="group" aria-label="Darstellung">
+          <button type="button" class="glass-sidebar-footer__pref-btn" data-theme-set="light" aria-pressed="true">Hell</button>
+          <button type="button" class="glass-sidebar-footer__pref-btn" data-theme-set="dark" aria-pressed="false">Dunkel</button>
         </div>
         <button type="button" class="glass-btn-secondary glass-btn--sm" data-hub-notify>Mitteilungen einschalten</button>
       </div>`,
-    hub: `
-      <div class="hub" data-hub hidden>
-        <header class="glass-panel-header">
-          <button type="button" class="glass-btn-text" data-hub-home>Heute</button>
-          <strong data-hub-title></strong>
-          <button type="button" class="glass-btn-secondary glass-btn--sm" data-hub-external>Im Browser öffnen</button>
-        </header>
-        <iframe class="hub__frame" data-hub-frame title=""></iframe>
-        ${jsonScript('hub-config', {
-          baseDomain,
-          vapidPublicKey: process.env.VAPID_PUBLIC_KEY || '',
-          apps: hubApps,
-        })}
-      </div>`,
+    hub: jsonScript('hub-config', {
+      baseDomain,
+      vapidPublicKey: process.env.VAPID_PUBLIC_KEY || '',
+      apps: hubApps,
+    }),
   });
 }
 
